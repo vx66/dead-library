@@ -42,6 +42,8 @@ npx playwright install --with-deps chromium webkit
 npm run test:responsive
 ```
 
-La suite comprueba catálogo, filtros, descargas, login, subida, edición, categorías y confirmaciones. También verifica ausencia de desbordamiento horizontal del documento, tamaño de controles y ajuste de los modales, además de los siete colores, su persistencia, la selección explícita de blanco y el funcionamiento si el almacenamiento local está bloqueado. Comprueba que la interfaz no haga solicitudes a servicios externos.
+La suite comprueba catálogo, filtros, descargas, login, subida, edición, categorías y confirmaciones. También verifica ausencia de desbordamiento horizontal del documento, tamaño de controles y ajuste de los modales, además de los siete colores, su persistencia, la selección explícita de blanco y el funcionamiento si el almacenamiento local está bloqueado. Comprueba que la interfaz no cargue recursos externos automáticamente.
+
+Los enlaces externos se prueban en 320×568, 390×844 y 820×1180: creación sin archivos, etiqueta personalizada, apertura explícita de una pestaña aislada sin referencia, edición, combinación con archivos y eliminación. Los proveedores se simulan durante las pruebas; no se descargan archivos desde servicios reales.
 
 Los resultados y las trazas de fallos se generan en `test-results/`, excluido de Git. GitHub Actions ejecuta esta suite antes de la comprobación Docker.

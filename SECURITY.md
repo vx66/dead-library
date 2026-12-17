@@ -16,6 +16,7 @@
 | Subidas | Multer actualizado; campos, cantidades, tamaños, tipos de metadatos y nombres validados. Los archivos no se ejecutan y quedan fuera del directorio público. |
 | Portadas | Decodificación real y conversión a WebP con límites de tamaño/píxeles. Se rechazan HTML, SVG y archivos inválidos presentados como imágenes. |
 | Descargas | Tokens criptográficos de 256 bits, nombres internos aleatorios, Content-Disposition attachment, Content-Type application/octet-stream, nosniff y sandbox. Sin ruta pública por ID numérico o acceso directo a uploads. |
+| Enlaces externos | Solo HTTP/HTTPS sin credenciales, con límites de etiqueta/URL y edición ligada a la obra. Se abren por elección del lector con `noopener noreferrer` y sin referencia. El servidor no hace peticiones a esos destinos ni los utiliza como proxy. |
 | Datos y errores | Sin contraseñas, hashes ni nombres internos de archivos en la API pública. Errores sin rutas locales, consultas ni stack traces. |
 | Persistencia | Escritura atómica, restauración de memoria ante fallo de transacción y lease de sistema de archivos para evitar escritores concurrentes, incluso entre contenedores con PIDs reciclados. |
 | Contenedor | Imagen multietapa sin `.env` ni datos personales, ejecución como usuario `node`, datos en `/data` y healthcheck local. Compose configura sistema de archivos de solo lectura, capacidades eliminadas y sin puerto público en producción. |
@@ -38,6 +39,8 @@ Esta biblioteca mantiene un catálogo y descargas públicos: quien visita el sit
 La CSP conserva estilos inline por el diseño actual; el permiso de estilos no habilita JavaScript inline. IBM Plex Mono se distribuye mediante `@fontsource/ibm-plex-mono` y se sirve localmente; la licencia OFL está disponible en `/fonts/OFL.txt`.
 
 No hay módulo de analítica ni geolocalización. El procesamiento de IP para límites de solicitudes ocurre temporalmente en memoria como protección técnica y no se escribe en la base de datos. Las sesiones del administrador se conservan para autenticación; las preferencias de tema/color se guardan solo en su navegador.
+
+Una descarga externa elegida por el visitante establece una conexión de su navegador con ese proveedor. La aplicación muestra el dominio y no registra el clic; no puede controlar las cookies, permisos ni tratamiento de datos del destino externo.
 
 La limpieza automática afecta la base activa, no archivos de respaldo previos, snapshots del disco ni logs de infraestructura. Esos archivos pueden contener información histórica y deben gestionarse por separado. La compactación no promete borrado forense de soportes, copias o servicios externos.
 

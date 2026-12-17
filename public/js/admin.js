@@ -145,38 +145,83 @@
   function filePickerHtml(required) {
     return `<div class="file-picker" data-required="${required}">
       <div class="file-picker-rows"></div>
-      <button type="button" class="btn secondary add-download">+ agregar otra descarga / formato</button>
-      <div class="file-hint">Cada archivo tendrá su propio botón de descarga. Máximo 250 MB por archivo y 100 archivos por envío.</div>
+      <div class="download-picker-actions">
+        <button type="button" class="btn secondary add-download">+ agregar archivo</button>
+        <button type="button" class="btn secondary add-external-download">+ agregar enlace externo</button>
+      </div>
+      <div class="file-hint">Puedes combinar archivos y enlaces. Archivos locales: máximo 250 MB cada uno y 100 por envío. Enlaces externos: hasta 50 por obra, sin subir su contenido al servidor.</div>
     </div>`;
   }
 
-  function setupFilePicker(root) {
+  let downloadRowId = 0;
+  function setupFilePicker(root, links = []) {
     const picker = root.querySelector('.file-picker');
     const rows = picker.querySelector('.file-picker-rows');
-    const addRow = () => {
+    rows.replaceChildren();
+    const addRow = (source = 'file', link = null) => {
       const row = document.createElement('div');
       row.className = 'download-input-row';
-      row.innerHTML = `<input type="file" name="files" multiple aria-label="Archivos de descarga">
-        <button type="button" class="btn secondary" aria-label="Quitar opción de descarga">×</button>
+      const id = `download-${++downloadRowId}`;
+      if (link && link.id) row.dataset.linkId = link.id;
+      row.innerHTML = `<div class="download-source-field"><label for="${id}-source">Tipo de descarga</label>
+        <select id="${id}-source" class="download-source"><option value="file">Subir archivo</option><option value="external">Enlace externo</option></select></div>
+        <button type="button" class="btn secondary remove-download" aria-label="Quitar opción de descarga">×</button>
+        <div class="download-file-fields"><input type="file" name="files" multiple aria-label="Archivos de descarga"></div>
+        <div class="download-link-fields" hidden>
+          <div class="form-group"><label for="${id}-label">Texto del botón</label><input id="${id}-label" class="external-label" type="text" maxlength="100" placeholder="Descargar desde Drive" autocomplete="off"></div>
+          <div class="form-group"><label for="${id}-url">URL de descarga</label><input id="${id}-url" class="external-url" type="url" inputmode="url" maxlength="2048" placeholder="https://drive.google.com/…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        </div>
         <div class="file-hint selected-files"></div>`;
-      const input = row.querySelector('input');
+      const input = row.querySelector('[name=files]');
+      const sourceSelect = row.querySelector('.download-source');
+      const label = row.querySelector('.external-label');
+      const url = row.querySelector('.external-url');
+      const setSource = () => {
+        const external = sourceSelect.value === 'external';
+        row.dataset.source = external ? 'external' : 'file';
+        row.querySelector('.download-file-fields').hidden = external;
+        row.querySelector('.download-link-fields').hidden = !external;
+        input.disabled = external;
+        label.disabled = url.disabled = !external;
+        label.required = url.required = external;
+        row.querySelector('.selected-files').textContent = external ? 'El botón abrirá el sitio del proveedor en una pestaña nueva. Los cambios se aplican al guardar la obra.' : Array.from(input.files).map(file => `${file.name} (${formatBytes(file.size)})`).join(' · ');
+      };
+      sourceSelect.value = source;
+      if (link) { label.value = link.label; url.value = link.url; }
+      sourceSelect.addEventListener('change', setSource);
       input.addEventListener('change', () => {
         input.setCustomValidity(Array.from(input.files).some(file => file.size > 250 * 1024 * 1024) ? 'Cada archivo puede pesar como máximo 250 MB' : '');
-        row.querySelector('.selected-files').textContent = Array.from(input.files).map(file => `${file.name} (${formatBytes(file.size)})`).join(' · ');
+        setSource();
       });
-      row.querySelector('button').onclick = () => {
+      row.querySelector('.remove-download').onclick = () => {
         row.remove();
         if (!rows.children.length) addRow();
-        updateRequired();
       };
       rows.appendChild(row);
-      updateRequired();
+      setSource();
     };
-    const updateRequired = () => rows.querySelectorAll('input').forEach((input, index) => {
-      input.required = picker.dataset.required === 'true' && index === 0;
-    });
-    picker.querySelector('.add-download').onclick = addRow;
+    picker.querySelector('.add-download').onclick = () => addRow();
+    picker.querySelector('.add-external-download').onclick = () => addRow('external');
     addRow();
+    for (const link of links) addRow('external', link);
+  }
+
+  function downloadFormData(form) {
+    const picker = form.querySelector('.file-picker');
+    const links = [...picker.querySelectorAll('.download-input-row[data-source=external]')].map(row => ({
+      ...(row.dataset.linkId ? { id: Number(row.dataset.linkId) } : {}),
+      label: row.querySelector('.external-label').value.trim(), url: row.querySelector('.external-url').value.trim()
+    }));
+    if (links.length > 50) throw new Error('Puedes definir hasta 50 enlaces externos por obra');
+    links.forEach(link => {
+      let parsed;
+      try { parsed = new URL(link.url); } catch (_) { throw new Error('Revisa la URL de descarga'); }
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('Utiliza un enlace HTTP o HTTPS sin credenciales');
+    });
+    const data = new FormData(form);
+    if (picker.dataset.required === 'true' && !links.length && !data.getAll('files').some(file => file.name)) throw new Error('Agrega al menos un archivo o un enlace de descarga');
+    data.set('external_links', JSON.stringify(links));
+    return data;
   }
 
   /* ---------- Upload ---------- */
@@ -207,9 +252,8 @@
           <textarea id="uploadDescription" name="description" maxlength="20000" rows="4" placeholder="descripción de la obra"></textarea>
         </div>
         <div class="form-group">
-          <label>archivos (máx 250mb cada uno · múltiples permitidos)</label>
+          <label>descargas: archivos o enlaces externos</label>
           ${filePickerHtml(true)}
-          <div class="file-hint">puedes subir varios archivos a la vez (ej. epub, pdf, txt de la misma obra)</div>
         </div>
         <div class="form-group">
           <label for="uploadCover">portada (jpg, png, webp, gif · máx. 8 MB · opcional)</label>
@@ -224,26 +268,26 @@
     document.getElementById('uploadForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const form = e.target;
-      const fd = new FormData(form);
       const btn = form.querySelector('button[type="submit"]');
       btn.disabled = true;
       btn.textContent = 'subiendo...';
       const msg = document.getElementById('uploadMsg');
       try {
+        const fd = downloadFormData(form);
         const res = await fetch('/admin/upload', { method: 'POST', body: fd });
         const data = await res.json();
         if (res.ok) {
           msg.style.color = 'var(--accent)';
           msg.textContent = 'obra subida correctamente';
           form.reset();
-          form.querySelectorAll('.selected-files').forEach(element => { element.textContent = ''; });
+          setupFilePicker(form);
         } else {
           msg.style.color = 'var(--danger)';
           msg.textContent = data.error || 'error al subir';
         }
       } catch (err) {
         msg.style.color = 'var(--danger)';
-        msg.textContent = 'error de red';
+        msg.textContent = err.message || 'No se pudo subir la obra';
       } finally {
         btn.disabled = false;
         btn.textContent = 'subir obra';
@@ -292,6 +336,16 @@
               <button class="btn danger" data-delete-file="${f.id}">eliminar archivo</button>
             </td>
           </tr>
+        `).join('') + (w.external_links || []).map(link => `
+          <tr role="row">
+            <td role="cell" data-label="Descarga">${escapeHtml(link.label)}<small class="external-link-location">${escapeHtml(link.host)}</small></td>
+            <td role="cell" data-label="Tipo">ENLACE EXTERNO</td>
+            <td role="cell" data-label="Tamaño">Gestionado por el proveedor</td>
+            <td role="cell" data-label="Acciones" class="table-actions">
+              <a href="${escapeHtml(link.url)}" class="btn" target="_blank" rel="noopener noreferrer external" referrerpolicy="no-referrer">${escapeHtml(link.label)} ↗</a>
+              <button type="button" class="btn danger" data-delete-link="${link.id}">eliminar enlace</button>
+            </td>
+          </tr>
         `).join('');
 
         const cover = w.cover ? `<img src="${escapeHtml(w.cover)}?t=${Date.now()}" class="admin-work-cover" alt="Portada">` : '<span class="admin-work-cover">—</span>';
@@ -313,7 +367,7 @@
             <div class="table-wrap" role="region" aria-label="Descargas de ${escapeHtml(w.title)}" tabindex="0">
             <table class="responsive-table download-table" role="table">
               <thead role="rowgroup">
-                <tr role="row"><th scope="col" role="columnheader">archivo</th><th scope="col" role="columnheader">formato</th><th scope="col" role="columnheader">tamaño</th><th scope="col" role="columnheader">acciones</th></tr>
+                <tr role="row"><th scope="col" role="columnheader">descarga</th><th scope="col" role="columnheader">formato / tipo</th><th scope="col" role="columnheader">tamaño</th><th scope="col" role="columnheader">acciones</th></tr>
               </thead>
               <tbody role="rowgroup">${filesRows}</tbody>
             </table>
@@ -331,6 +385,9 @@
       });
       wrap.querySelectorAll('[data-delete-work]').forEach(button => {
         button.onclick = () => window.deleteWork(Number(button.dataset.deleteWork));
+      });
+      wrap.querySelectorAll('[data-delete-link]').forEach(button => {
+        button.onclick = () => deleteLink(Number(button.dataset.deleteLink));
       });
     } catch (e) {
       document.getElementById('catalogTableWrap').innerHTML = '<p style="color:var(--danger);">error cargando catálogo</p>';
@@ -355,6 +412,15 @@
       await renderCatalog();
     });
   };
+
+  function deleteLink(id) {
+    const link = catalogWorks.flatMap(work => work.external_links || []).find(link => link.id === id);
+    confirmModal('eliminar enlace', `¿Quieres eliminar «${link ? link.label : 'este enlace'}»?`, async () => {
+      const response = await fetch(`/admin/links/${id}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error('No se pudo eliminar el enlace');
+      await renderCatalog();
+    });
+  }
 
   async function openEditModal(workId) {
     const res = await fetch('/admin/works');
@@ -407,7 +473,7 @@
           <div class="file-hint">agrega más archivos abajo si deseas</div>
         </div>
         <div class="form-group">
-          <label>agregar más archivos (opcional)</label>
+          <label>enlaces existentes y nuevas descargas</label>
           ${filePickerHtml(false)}
         </div>
         <div class="modal-actions">
@@ -418,7 +484,7 @@
     `;
 
     const backdrop = openModal(content, 'editar obra');
-    setupFilePicker(backdrop);
+    setupFilePicker(backdrop, w.external_links || []);
     backdrop.querySelectorAll('[data-delete-file]').forEach(button => {
       button.onclick = () => window.deleteFile(Number(button.dataset.deleteFile), () => button.parentElement.remove());
     });
@@ -426,11 +492,11 @@
     document.getElementById('editForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const form = e.target;
-      const fd = new FormData(form);
       const btn = form.querySelector('button[type="submit"]');
       btn.disabled = true;
       btn.textContent = 'guardando...';
       try {
+        const fd = downloadFormData(form);
         const res = await fetch(`/admin/works/${workId}`, { method: 'PUT', body: fd });
         const data = await res.json();
         if (res.ok) {
@@ -445,7 +511,7 @@
       } catch (err) {
         btn.disabled = false;
         btn.textContent = 'guardar cambios';
-        alertModal('error', 'error de red');
+        alertModal('error', err.message || 'No se pudieron guardar los cambios');
       }
     });
   }

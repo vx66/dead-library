@@ -6,7 +6,7 @@ const { loadConfig } = require('./lib/config');
 const { openDatabase } = require('./lib/database');
 const { installSecurity } = require('./lib/security');
 const { createStorage, storedPath, safeRemove } = require('./lib/storage');
-const { text, workData, validateId } = require('./lib/validation');
+const { text, workData, validateId, externalLinks } = require('./lib/validation');
 const { HttpError, asyncRoute } = require('./lib/errors');
 const { acquireDataLock } = require('./lib/data-lock');
 const { syncAdmin } = require('./lib/admin');
@@ -42,13 +42,26 @@ async function start() {
       cover: work.cover_filename ? `/covers/${encodeURIComponent(work.cover_filename)}` : null,
       uploaded_at: work.uploaded_at,
       files: database.all('SELECT * FROM files WHERE work_id = ? ORDER BY id', [work.id]).map(file =>
-        admin ? { ...publicFile(file), id: file.id } : publicFile(file))
+        admin ? { ...publicFile(file), id: file.id } : publicFile(file)),
+      external_links: database.all('SELECT id, label, url FROM external_downloads WHERE work_id = ? ORDER BY id', [work.id]).map(link => ({
+        ...(admin ? { id: link.id } : {}), label: link.label, url: link.url, host: new URL(link.url).hostname
+      }))
     };
   }
   function addFiles(workId, files) {
     for (const file of files || []) {
       database.run('INSERT INTO files (work_id, filename, original_name, format, size, download_token) VALUES (?, ?, ?, ?, ?, ?)',
         [workId, file.filename, file.originalname, path.extname(file.originalname).slice(1).toLowerCase(), file.size, randomBytes(32).toString('hex')]);
+    }
+  }
+  function saveLinks(workId, links) {
+    const existing = database.all('SELECT id FROM external_downloads WHERE work_id = ?', [workId]);
+    if (links.some(link => link.id && !existing.some(row => row.id === link.id))) throw new HttpError(400, 'Un enlace ya no existe o pertenece a otra obra. Actualiza el formulario.');
+    const retained = new Set(links.filter(link => link.id).map(link => link.id));
+    for (const link of existing) if (!retained.has(link.id)) database.run('DELETE FROM external_downloads WHERE id = ? AND work_id = ?', [link.id, workId]);
+    for (const link of links) {
+      if (link.id) database.run('UPDATE external_downloads SET label = ?, url = ? WHERE id = ? AND work_id = ?', [link.label, link.url, link.id, workId]);
+      else database.run('INSERT INTO external_downloads (work_id, label, url) VALUES (?, ?, ?)', [workId, link.label, link.url]);
     }
   }
   const findWork = id => {
@@ -140,13 +153,15 @@ async function start() {
   }));
   app.get('/admin/works', (req, res) => res.json(database.all('SELECT * FROM works ORDER BY uploaded_at DESC, id DESC').map(work => workResult(work, true))));
   app.post('/admin/upload', storage.upload, asyncRoute(async (req, res) => {
-    if (!req.files || !req.files.files || !req.files.files.length) throw new HttpError(400, 'Selecciona al menos un archivo');
+    const links = externalLinks(req.body.external_links);
+    if (!req.files?.files?.length && !links.length) throw new HttpError(400, 'Agrega al menos un archivo o un enlace de descarga');
     const data = workData(req.body, database);
     const cover = await storage.prepare(req);
     const workId = database.transaction(() => {
       database.run('INSERT INTO works (title, author, year, category, description, cover_filename) VALUES (?, ?, ?, ?, ?, ?)', [...data, cover]);
       const id = database.get('SELECT last_insert_rowid() AS id').id;
-      addFiles(id, req.files.files);
+      addFiles(id, req.files?.files);
+      saveLinks(id, links);
       return id;
     });
     req.uploadsCommitted = true;
@@ -155,10 +170,15 @@ async function start() {
   app.put('/admin/works/:id', storage.upload, asyncRoute(async (req, res) => {
     const work = findWork(req.params.id);
     const data = workData(req.body, database);
+    const links = Object.hasOwn(req.body, 'external_links') ? externalLinks(req.body.external_links, { allowIds: true }) : null;
+    if (links && !links.length && !req.files?.files?.length && !database.get('SELECT id FROM files WHERE work_id = ? LIMIT 1', [work.id])) {
+      throw new HttpError(400, 'Conserva al menos un archivo o un enlace de descarga');
+    }
     const cover = await storage.prepare(req) || work.cover_filename;
     database.transaction(() => {
       database.run('UPDATE works SET title = ?, author = ?, year = ?, category = ?, description = ?, cover_filename = ? WHERE id = ?', [...data, cover, work.id]);
       addFiles(work.id, req.files && req.files.files);
+      if (links) saveLinks(work.id, links);
     });
     req.uploadsCommitted = true;
     if (work.cover_filename && work.cover_filename !== cover) safeRemove(storedPath(config.covers, work.cover_filename));
@@ -169,6 +189,7 @@ async function start() {
     const files = database.all('SELECT filename FROM files WHERE work_id = ?', [work.id]);
     database.transaction(() => {
       database.run('DELETE FROM files WHERE work_id = ?', [work.id]);
+      database.run('DELETE FROM external_downloads WHERE work_id = ?', [work.id]);
       database.run('DELETE FROM works WHERE id = ?', [work.id]);
     });
     for (const file of files) safeRemove(storedPath(config.uploads, file.filename));
@@ -180,6 +201,12 @@ async function start() {
     if (!file) throw new HttpError(404, 'Archivo no encontrado');
     database.transaction(() => database.run('DELETE FROM files WHERE id = ?', [file.id]));
     safeRemove(storedPath(config.uploads, file.filename));
+    res.json({ success: true });
+  });
+  app.delete('/admin/links/:id', (req, res) => {
+    const link = database.get('SELECT id FROM external_downloads WHERE id = ?', [req.params.id]);
+    if (!link) throw new HttpError(404, 'Enlace no encontrado');
+    database.transaction(() => database.run('DELETE FROM external_downloads WHERE id = ?', [link.id]));
     res.json({ success: true });
   });
   app.get('/admin/categories', (req, res) => res.json(database.all('SELECT id, name FROM categories ORDER BY name')));

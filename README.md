@@ -30,13 +30,19 @@
 | Biblioteca pública | Administración |
 | --- | --- |
 | Catálogo de portadas, títulos, autores y años | Acceso privado desde `/admin` |
-| Popup con descripción y datos completos | Subida de varios formatos en una misma obra |
+| Popup con descripción y datos completos | Archivos y enlaces externos en una misma obra |
 | Descargas EPUB, PDF, TXT y cualquier otro formato | Edición en modal, cambio de portada y descripción |
 | Categorías visibles cuando tienen contenido | Gestión de categorías y confirmaciones visuales |
 | Orden alfabético o por fecha de subida | Administración de archivos y portadas sin panel de analítica |
 | Texto blanco o neón, modo oscuro/claro e IBM Plex Mono | Autenticación y credenciales configuradas por entorno |
 
 > **Una obra, varias descargas.** Sube un texto en EPUB y PDF bajo la misma ficha. Sus lectores eligen el formato dentro del popup de detalle.
+
+### Archivos grandes y enlaces externos
+
+Al crear o editar una obra puedes seleccionar **Subir archivo** o **Enlace externo**, o añadir varias opciones combinadas. En un enlace defines su URL y el **texto del botón**: por ejemplo, “Descargar aquí”, “Descargar desde Drive” o “Descargar desde MediaFire”.
+
+Los enlaces se muestran dentro del popup junto a su dominio y se abren en una pestaña nueva. El servidor no visita, convierte ni descarga esas URLs: el tamaño y el acceso los gestiona el proveedor. Usa enlaces compartidos con los permisos de lectura adecuados.
 
 El repositorio contiene la aplicación. **No incluye la biblioteca personal, archivos subidos, base de datos ni credenciales reales.**
 
@@ -149,6 +155,7 @@ La aplicación admite **una instancia escritora**. En Dokploy utiliza una répli
 ## 📚 Límites de contenido
 
 - **250 MB por archivo**, con hasta **100 archivos por envío**; puedes agregar más formatos editando la obra.
+- Hasta **50 enlaces externos por obra**, con texto de botón de hasta 100 caracteres y URL HTTP/HTTPS de hasta 2048 caracteres. El límite de 250 MB no se aplica al contenido alojado en otros proveedores.
 - Descargas de cualquier tipo, servidas como adjuntos con tokens aleatorios de 256 bits.
 - Portadas JPEG, PNG, GIF o WebP: hasta **8 MB** y **16 millones de píxeles**. Se convierten a WebP estático y se eliminan los metadatos.
 - Descripciones de hasta 20 000 caracteres; títulos de hasta 300 y autores de hasta 200.
@@ -181,6 +188,8 @@ Consulta la [matriz responsive y sus comprobaciones](docs/RESPONSIVE.md).
 ### Privacidad y datos
 
 La aplicación no incluye analítica de visitas, panel de IPs/ISP ni geolocalización. No envía señales JavaScript de seguimiento ni consulta proveedores externos de ubicación. La tipografía IBM Plex Mono también se sirve desde el propio sitio, con su licencia incluida en la dependencia.
+
+Los enlaces externos no se consultan automáticamente. Cuando un lector elige uno, su navegador accede al proveedor correspondiente, que aplica sus propias condiciones y tratamiento de datos. Los enlaces usan `noopener`, `noreferrer` y política sin referencia; no se añade seguimiento de clics en la aplicación.
 
 Al actualizar desde versiones con analítica, el arranque elimina la tabla de visitas y las IPs de subida de la **base activa**, y compacta SQLite. Conserva obras, archivos, portadas, tokens, cuenta administradora y sesiones. No crea un nuevo respaldo con los datos de visitas eliminados.
 

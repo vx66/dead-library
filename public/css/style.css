@@ -1072,6 +1072,14 @@ tr:nth-child(even) {
   border: 1px solid var(--border);
 }
 .download-input-row > .btn { min-width: 44px; }
+.download-source-field { min-width: 0; }
+.download-input-row .remove-download { align-self: end; }
+.download-file-fields, .download-link-fields { grid-column: 1 / -1; min-width: 0; }
+.download-link-fields .form-group:last-child { margin-bottom: 0; }
+.download-picker-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.external-link-location { display: block; color: var(--text-muted); font-size: 0.78rem; overflow-wrap: anywhere; margin-top: 0.4rem; }
+.external-download-note { flex-basis: 100%; color: var(--text-muted); font-size: 0.8rem; overflow-wrap: anywhere; }
+.detail-external .btn { gap: 0.5rem; }
 .selected-files { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .file-picker input { min-width: 0; }
 textarea { resize: vertical; }

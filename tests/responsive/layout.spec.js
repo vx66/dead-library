@@ -304,3 +304,94 @@ test.describe('interacción y accesibilidad', () => {
     await expect(page.locator('html')).toHaveAttribute('data-ink', 'white');
   });
 });
+
+for (const profile of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+  test.describe(`descargas externas ${profile.width}x${profile.height}`, () => {
+    test.use({ viewport: profile, isMobile: true, hasTouch: true });
+    test('crear solo enlace, abrir proveedor y editar con archivos y enlaces combinados', async ({ page, library }) => {
+      await authenticate(page, library);
+      const title = `Obra externa de prueba ${profile.width}`;
+      const label = 'Descargar desde Drive';
+      const url = 'https://drive.google.com/file/d/responsive-example/view?usp=sharing';
+      const form = page.locator('#uploadForm');
+      await form.getByLabel('título', { exact: true }).fill(title);
+      await form.getByLabel('autor', { exact: true }).fill('Autora');
+      await form.getByLabel('categoría', { exact: true }).selectOption('audio');
+      await form.locator('.download-source').selectOption('external');
+      await expect(form.locator('[name=files]')).toBeDisabled();
+      await form.getByLabel('Texto del botón', { exact: true }).fill(label);
+      await form.getByLabel('URL de descarga', { exact: true }).fill(url);
+      await touchControls(page);
+      await noPageOverflow(page);
+      await form.locator('[type=submit]').click();
+      await expect(page.locator('#uploadMsg')).toContainText('correctamente');
+      const worksResponse = await page.context().request.get(library.base + '/admin/works');
+      const work = (await worksResponse.json()).find(work => work.title === title);
+      expect(work.files).toHaveLength(0);
+      expect(work.external_links).toHaveLength(1);
+
+      await page.goto(library.base + '/');
+      await expect(page.locator('.cat-btn').filter({ hasText: /^audio$/ })).toBeVisible();
+      await page.locator('#catSelect').selectOption('audio');
+      const card = page.locator('.work-card').filter({ hasText: title });
+      await expect(card).toBeVisible();
+      await expect(card).toContainText('Alojado externamente');
+      await expect(card).not.toContainText('0 B');
+      await card.click();
+      const dialog = await usableDialog(page);
+      const link = dialog.getByRole('link', { name: label, exact: true });
+      await expect(link).toHaveAttribute('href', url);
+      await expect(link).toHaveAttribute('rel', /noopener noreferrer/);
+      await expect(dialog.locator('.external-download-note')).toContainText('drive.google.com');
+      let externalHeaders;
+      await page.context().route('https://drive.google.com/**', route => {
+        externalHeaders = route.request().headers();
+        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Proveedor de prueba</title><p>Descarga externa elegida por el usuario</p>' });
+      });
+      const opening = page.context().waitForEvent('page');
+      await link.click();
+      const provider = await opening;
+      await expect(provider).toHaveTitle('Proveedor de prueba');
+      expect(await provider.evaluate(() => window.opener)).toBeNull();
+      expect(externalHeaders.referer).toBeUndefined();
+      await provider.close();
+      await dialog.locator('.modal-close').click();
+
+      await page.goto(library.base + '/admin');
+      await page.locator('[data-section=catalogo]').click();
+      let section = page.locator('.admin-work').filter({ hasText: title });
+      await section.locator('[data-edit-work]').click();
+      let edit = page.locator('#editForm');
+      let existing = edit.locator('.download-input-row[data-source=external]').first();
+      await expect(existing.locator('.external-label')).toHaveValue(label);
+      await existing.locator('.external-label').fill('Descargar aquí');
+      await existing.locator('.external-url').fill('https://www.mediafire.com/file/updated/example.zip/file');
+      await edit.locator('[name=files]:enabled').setInputFiles({ name: 'local.txt', mimeType: 'text/plain', buffer: Buffer.from('local copy') });
+      await edit.locator('.add-external-download').click();
+      const extra = edit.locator('.download-input-row[data-source=external]').last();
+      await extra.locator('.external-label').fill('Descargar copia alternativa');
+      await extra.locator('.external-url').fill('https://example.test/archive?key=' + 'a'.repeat(1500));
+      await usableDialog(page);
+      await edit.locator('[type=submit]').click();
+      await expect(page.locator('dialog[open]')).toContainText('actualizada correctamente');
+      await page.getByRole('button', { name: 'aceptar', exact: true }).click();
+      const combined = await (await page.context().request.get(`${library.base}/api/works/${work.id}`)).json();
+      expect(combined.files).toHaveLength(1);
+      expect(combined.external_links).toHaveLength(2);
+      expect(combined.external_links[0].label).toBe('Descargar aquí');
+
+      section = page.locator('.admin-work').filter({ hasText: title });
+      await section.locator('[data-edit-work]').click();
+      edit = page.locator('#editForm');
+      await edit.locator('.download-input-row[data-source=external]').last().locator('.remove-download').click();
+      await edit.locator('[type=submit]').click();
+      await expect(page.locator('dialog[open]')).toContainText('actualizada correctamente');
+      await page.getByRole('button', { name: 'aceptar', exact: true }).click();
+      expect((await (await page.context().request.get(`${library.base}/api/works/${work.id}`)).json()).external_links).toHaveLength(1);
+      await noPageOverflow(page);
+      await section.locator('[data-delete-work]').click();
+      await page.locator('dialog[open] [data-confirm]').click();
+      await expect(section).toHaveCount(0);
+    });
+  });
+}

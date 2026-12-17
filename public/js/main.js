@@ -165,7 +165,7 @@
 
     const worksByCat = new Set();
     allWorks.forEach(w => {
-      if (w.category && w.files.length) worksByCat.add(w.category);
+      if (w.category && (w.files.length || w.external_links?.length)) worksByCat.add(w.category);
     });
 
     for (const c of categories) {
@@ -182,7 +182,7 @@
   function renderCatSelect() {
     catSelect.innerHTML = '<option value="">todas las categorías</option>';
     for (const c of categories) {
-      if (!allWorks.some(work => work.category === c.name && work.files.length)) continue;
+      if (!allWorks.some(work => work.category === c.name && (work.files.length || work.external_links?.length))) continue;
       const opt = document.createElement('option');
       opt.value = c.name;
       opt.textContent = c.name;
@@ -209,12 +209,19 @@
   function openDetailModal(workId) {
     const work = allWorks.find(w => w.id == workId);
     if (!work) return;
+    const links = work.external_links || [];
     const filesHtml = work.files.map(f => `
       <div class="detail-file">
         <span class="detail-file-name">${escapeHtml(f.original_name)}</span>
         <span class="detail-file-format">${escapeHtml(f.format.toUpperCase() || 'ARCHIVO')}</span>
         <span class="detail-file-size">${formatBytes(f.size)}</span>
         <a href="${escapeHtml(f.download_url)}" class="btn">descargar ${escapeHtml(f.format.toUpperCase() || 'archivo')}</a>
+      </div>
+    `).join('') + links.map(link => `
+      <div class="detail-file detail-external">
+        <span class="detail-file-name">${escapeHtml(link.label)}</span>
+        <span class="external-download-note">Enlace externo · ${escapeHtml(link.host)} · acceso y tamaño gestionados por el proveedor</span>
+        <a href="${escapeHtml(link.url)}" class="btn" target="_blank" rel="noopener noreferrer external" referrerpolicy="no-referrer">${escapeHtml(link.label)} <span aria-hidden="true">↗</span></a>
       </div>
     `).join('');
 
@@ -227,8 +234,8 @@
           <div class="detail-meta"><strong>año:</strong> ${work.year || '—'}</div>
           <div class="detail-meta"><strong>categoría:</strong> ${escapeHtml(work.category || '—')}</div>
           <div class="detail-meta"><strong>subido:</strong> ${escapeHtml(work.uploaded_at)}</div>
-          <div class="detail-meta"><strong>archivos:</strong> ${work.files.length}</div>
-          <div class="detail-meta"><strong>tamaño total:</strong> ${formatBytes(work.files.reduce((total, file) => total + file.size, 0))}</div>
+          <div class="detail-meta"><strong>descargas:</strong> ${work.files.length + links.length} (${work.files.length} archivos locales · ${links.length} enlaces externos)</div>
+          <div class="detail-meta"><strong>tamaño:</strong> ${work.files.length ? formatBytes(work.files.reduce((total, file) => total + file.size, 0)) + ' alojados aquí' : 'Gestionado por el proveedor externo'}</div>
           <div class="detail-desc">
             <strong>descripción:</strong><br>
             ${escapeHtml(work.description || 'sin descripción')}
@@ -272,6 +279,9 @@
 
     grid.innerHTML = works.map(w => {
       const totalSize = w.files.reduce((sum, f) => sum + f.size, 0);
+      const links = w.external_links || [];
+      const formats = [...new Set(w.files.map(f => escapeHtml(f.format.toUpperCase() || 'ARCHIVO')))];
+      if (links.length) formats.push('ENLACE EXTERNO');
       return `
         <article class="card work-card" role="button" data-work-id="${w.id}" tabindex="0" aria-label="Ver detalles de ${escapeHtml(w.title)}">
           <div class="card-cover">
@@ -282,8 +292,8 @@
             <div class="card-title">${escapeHtml(w.title)}</div>
             <div class="card-meta"><strong>autor:</strong> ${escapeHtml(w.author)}</div>
             <div class="card-meta"><strong>año:</strong> ${w.year || '—'}</div>
-            <div class="card-meta"><strong>formato(s):</strong> ${[...new Set(w.files.map(f => escapeHtml(f.format.toUpperCase() || 'ARCHIVO')))].join(' · ')}</div>
-            <div class="card-meta"><strong>tamaño:</strong> ${formatBytes(totalSize)}</div>
+            <div class="card-meta"><strong>formato(s):</strong> ${formats.join(' · ')}</div>
+            <div class="card-meta"><strong>tamaño:</strong> ${w.files.length ? formatBytes(totalSize) + (links.length ? ' locales + enlaces externos' : '') : links.length ? 'Alojado externamente' : 'Sin descargas'}</div>
           </div>
         </article>
       `;
